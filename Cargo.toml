@@ -1,0 +1,104 @@
+[package]
+name = "markdown-writer"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "A lightweight Markdown and reStructuredText viewer that toggles into a plain-text Markdown writer"
+
+# `cargo-packager`'s pacman output always writes `options=(!lto)` into the
+# PKGBUILD with no way to add `!debug` via Cargo.toml, so on a system with
+# `debug` enabled in `/etc/makepkg.conf` (Arch's own default), `makepkg`
+# auto-splits an unstripped binary's debug symbols into a separate
+# `-debug` package. Stripping them here instead means there's nothing left
+# for makepkg to split out, regardless of the user's makepkg.conf.
+[profile.release]
+strip = true
+
+[dependencies]
+eframe = { version = "0.36.1", default-features = false, features = ["glow", "default_fonts", "links", "wayland", "x11"] }
+egui = "0.36.1"
+egui_commonmark = "0.25.0"
+egui_extras = { version = "0.36.1", default-features = false, features = ["image", "file"] }
+# Strips the `\\?\` verbatim-path prefix that `std::fs::canonicalize` adds on
+# Windows, so on-disk paths can be turned into well-formed `file://` URIs.
+dunce = "1.0.5"
+# Save/Save-As dialogs and the unsaved-changes close prompt. Default features
+# already put this on the XDG-desktop-portal backend on Linux (via a small
+# blocking executor internally) rather than GTK, which is what keeps this
+# lightweight - don't add the `gtk3` feature just to "fix" a dialog quirk
+# without checking whether the portal backend already covers it.
+rfd = "0.17"
+
+# For patching in file-open (Finder double-click / "Open With…") handling
+# onto winit's macOS app delegate; see src/macos_open.rs for why. `winit` is
+# needed directly (matching eframe's pinned version) so `main` can build and
+# run its own event loop instead of going through `eframe::run_native`, which
+# offers no hook early enough to install the patch in time.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.4"
+winit = { version = "0.30.13", default-features = false }
+
+[build-dependencies]
+# Not target-gated: winresource itself is a portable Rust crate (it only
+# *shells out* to a Windows resource compiler at build time, on the target
+# being built for). Gating this behind `[target.'cfg(windows)']` would
+# evaluate against the host, not the target, and break cross-compiling a
+# Windows build (e.g. `--target x86_64-pc-windows-gnu`) from another OS.
+winresource = "0.1.31"
+
+# Installer/bundle config for `cargo packager` (https://docs.rs/cargo-packager).
+[package.metadata.packager]
+product-name = "Markdown Writer"
+identifier = "com.markdown-writer.app"
+# "Office" isn't a valid category string - cargo-packager takes a fixed
+# `AppCategory` enum (mirroring macOS's App Store categories) and maps it to
+# a freedesktop Categories= entry for Linux; `Productivity` is the variant
+# that maps to `Office;` there.
+category = "Productivity"
+description = "A lightweight Markdown and reStructuredText viewer that toggles into a plain-text Markdown writer"
+license-file = "LICENSE"
+icons = [
+    "assets/icons/32x32/markdown-writer.png",
+    "assets/icons/128x128/markdown-writer.png",
+    "assets/icons/256x256/markdown-writer.png",
+    "assets/icons/512x512/markdown-writer.png",
+    "assets/markdown-writer.ico",
+]
+formats = ["nsis", "wix", "deb", "pacman", "app", "dmg"]
+before-packaging-command = "cargo build --release"
+out-dir = "target/dist"
+
+[[package.metadata.packager.file-associations]]
+extensions = ["md", "markdown", "mkd"]
+mime-type = "text/markdown"
+description = "Markdown Document"
+
+[[package.metadata.packager.file-associations]]
+extensions = ["rst", "rest"]
+mime-type = "text/x-rst"
+description = "reStructuredText Document"
+
+[package.metadata.packager.deb]
+section = "text"
+
+[package.metadata.packager.nsis]
+installer-icon = "assets/markdown-writer.ico"
+
+# RPM package for `cargo generate-rpm` (https://docs.rs/cargo-generate-rpm).
+[package.metadata.generate-rpm]
+assets = [
+    { source = "target/release/markdown-writer", dest = "/usr/bin/markdown-writer", mode = "755" },
+    { source = "assets/markdown-writer.desktop", dest = "/usr/share/applications/markdown-writer.desktop", mode = "644" },
+    { source = "assets/icons/32x32/markdown-writer.png", dest = "/usr/share/icons/hicolor/32x32/apps/markdown-writer.png", mode = "644" },
+    { source = "assets/icons/128x128/markdown-writer.png", dest = "/usr/share/icons/hicolor/128x128/apps/markdown-writer.png", mode = "644" },
+    { source = "assets/icons/256x256/markdown-writer.png", dest = "/usr/share/icons/hicolor/256x256/apps/markdown-writer.png", mode = "644" },
+    { source = "assets/icons/512x512/markdown-writer.png", dest = "/usr/share/icons/hicolor/512x512/apps/markdown-writer.png", mode = "644" },
+]
+
+# Vendored fix for lampsitter/egui_commonmark#44 (still present in 0.25.0,
+# the latest release): a code block nested inside a list item, after the
+# item's own inline text, doesn't get a newline before it and runs onto the
+# same line. See vendor/egui_commonmark/src/parsers/pulldown.rs for the
+# 3-line fix. Drop this patch if upstream ever merges a proper fix.
+[patch.crates-io]
+egui_commonmark = { path = "vendor/egui_commonmark" }

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Categories=Office;WordProcessor;TextEditor;Utility;
+Comment=A lightweight Markdown and reStructuredText viewer and writer
+Exec=markdown-writer %F
+Icon=markdown-writer
+Name=Markdown Writer
+Terminal=false
+Type=Application
+MimeType=text/markdown;text/x-rst
+Keywords=markdown;write;notes;text;editor;viewer;
+StartupWMClass=markdown-writer
