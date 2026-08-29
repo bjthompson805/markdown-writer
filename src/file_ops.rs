@@ -2,6 +2,13 @@
 //! unsaved-changes prompt shown when the window is closed with pending edits.
 use crate::app::MarkdownWriterApp;
 use eframe::egui;
+use std::path::PathBuf;
+use std::sync::mpsc::Receiver;
+
+pub struct PendingSaveAs {
+    pub receiver: Receiver<Option<PathBuf>>,
+    pub pending_close: bool,
+}
 
 /// Derives a suggested Save-As filename from the document's first line, e.g.
 /// "# My Title\n..." -> "# My Title.md". Ports omawrite's
@@ -34,16 +41,29 @@ pub fn suggested_file_name(content: &str) -> String {
 
 /// `Ctrl+S`: save to the current path if there is one, otherwise fall
 /// through to Save As.
-pub fn save(ctx: &egui::Context, app: &mut MarkdownWriterApp, frame: &eframe::Frame) -> bool {
-    match app.path.clone() {
-        Some(path) => write_to(ctx, app, frame, path),
-        None => save_as(ctx, app, frame),
+pub fn save(ctx: &egui::Context, app: &mut MarkdownWriterApp, frame: &eframe::Frame) {
+    if let Some(path) = app.path.clone() {
+        write_to(ctx, app, path);
+    } else {
+        save_as(ctx, app, frame);
     }
 }
 
 /// `Ctrl+Shift+S`: always prompts, regardless of whether the document
 /// already has a path.
-pub fn save_as(ctx: &egui::Context, app: &mut MarkdownWriterApp, frame: &eframe::Frame) -> bool {
+pub fn save_as(ctx: &egui::Context, app: &mut MarkdownWriterApp, frame: &eframe::Frame) {
+    start_save_as(ctx, app, frame, false);
+}
+
+pub fn start_save_as(
+    ctx: &egui::Context,
+    app: &mut MarkdownWriterApp,
+    frame: &eframe::Frame,
+    pending_close: bool,
+) {
+    if app.pending_save_as.is_some() {
+        return;
+    }
     let mut dialog = rfd::FileDialog::new()
         .add_filter("Markdown", &["md"])
         .set_file_name(suggested_file_name(&app.content))
@@ -51,21 +71,53 @@ pub fn save_as(ctx: &egui::Context, app: &mut MarkdownWriterApp, frame: &eframe:
     if let Some(dir) = app.path.as_ref().and_then(|p| p.parent()) {
         dialog = dialog.set_directory(dir);
     }
-    let Some(mut chosen) = dialog.save_file() else {
-        return false;
-    };
-    // rfd doesn't reliably append the filter's extension on every backend,
-    // so do it ourselves whenever the user's chosen name has none at all.
-    if chosen.extension().is_none() {
-        chosen.set_extension("md");
-    }
-    write_to(ctx, app, frame, chosen)
+    let (tx, rx) = std::sync::mpsc::channel();
+    let ctx_clone = ctx.clone();
+    std::thread::spawn(move || {
+        let chosen = dialog.save_file().map(|mut chosen| {
+            // rfd doesn't reliably append the filter's extension on every backend,
+            // so do it ourselves whenever the user's chosen name has none at all.
+            if chosen.extension().is_none() {
+                chosen.set_extension("md");
+            }
+            chosen
+        });
+        let _ = tx.send(chosen);
+        ctx_clone.request_repaint();
+    });
+    app.pending_save_as = Some(PendingSaveAs {
+        receiver: rx,
+        pending_close,
+    });
 }
 
-fn write_to(
+pub fn update_pending_dialogs(ctx: &egui::Context, app: &mut MarkdownWriterApp) {
+    if let Some(pending) = app.pending_save_as.take() {
+        match pending.receiver.try_recv() {
+            Ok(Some(chosen)) => {
+                let saved = write_to(ctx, app, chosen);
+                if saved && pending.pending_close {
+                    app.close_confirmed = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            }
+            Ok(None) => {
+                // User cancelled the file picker dialog
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                // Still waiting for user interaction in file dialog
+                app.pending_save_as = Some(pending);
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                // Dialog thread completed without sending a message
+            }
+        }
+    }
+}
+
+pub fn write_to(
     ctx: &egui::Context,
     app: &mut MarkdownWriterApp,
-    frame: &eframe::Frame,
     path: std::path::PathBuf,
 ) -> bool {
     let output = app.line_ending.render(&app.content);
@@ -78,62 +130,86 @@ fn write_to(
             app.path = Some(path);
             app.dirty = false;
             app.can_edit = true; // saving always produces a .md file
+            app.save_error = None;
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
             true
         }
         Err(e) => {
-            rfd::MessageDialog::new()
-                .set_level(rfd::MessageLevel::Error)
-                .set_title("Save failed")
-                .set_description(format!("Could not save {}:\n{e}", path.display()))
-                .set_parent(frame)
-                .show();
+            app.save_error = Some(format!("Could not save {}:\n{e}", path.display()));
             false
         }
     }
 }
 
 /// Polls for an OS close request every frame; if the document has unsaved
-/// changes, cancels the close and shows a Save / Don't Save / Cancel prompt
-/// instead of letting data disappear silently.
+/// changes, cancels the close and shows an in-app Save / Don't Save / Cancel
+/// modal dialog without blocking the winit event loop.
 pub fn handle_close_request(ctx: &egui::Context, app: &mut MarkdownWriterApp, frame: &eframe::Frame) {
     let close_requested = ctx.input(|i| i.viewport().close_requested());
-    if !close_requested || !app.dirty || app.close_confirmed {
-        return;
+    if close_requested && app.dirty && !app.close_confirmed {
+        ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        app.show_unsaved_changes_modal = true;
     }
 
-    ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+    if app.show_unsaved_changes_modal {
+        let name = app
+            .path
+            .as_ref()
+            .and_then(|p| p.file_name())
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "this document".to_string());
 
-    let name = app
-        .path
-        .as_ref()
-        .and_then(|p| p.file_name())
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "this document".to_string());
+        let mut close_modal = false;
 
-    match rfd::MessageDialog::new()
-        .set_level(rfd::MessageLevel::Warning)
-        .set_title("Unsaved changes")
-        .set_description(format!("Save changes to {name}?"))
-        .set_buttons(rfd::MessageButtons::YesNoCancelCustom(
-            "Save".into(),
-            "Don't Save".into(),
-            "Cancel".into(),
-        ))
-        .set_parent(frame)
-        .show()
-    {
-        rfd::MessageDialogResult::Custom(label) if label == "Save" => {
-            if save(ctx, app, frame) {
-                app.close_confirmed = true;
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        let res = egui::Modal::new(egui::Id::new("unsaved_changes_modal")).show(ctx, |ui| {
+            ui.set_width(320.0);
+            ui.heading("Unsaved changes");
+            ui.add_space(8.0);
+            ui.label(format!("Save changes to {name}?"));
+            ui.add_space(16.0);
+            ui.horizontal(|ui| {
+                if ui.button("Save").clicked() {
+                    close_modal = true;
+                    if let Some(path) = app.path.clone() {
+                        if write_to(ctx, app, path) {
+                            app.close_confirmed = true;
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                    } else {
+                        start_save_as(ctx, app, frame, true);
+                    }
+                }
+                if ui.button("Don't Save").clicked() {
+                    close_modal = true;
+                    app.close_confirmed = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+                if ui.button("Cancel").clicked() {
+                    close_modal = true;
+                }
+            });
+        });
+
+        if close_modal || res.should_close() {
+            app.show_unsaved_changes_modal = false;
+        }
+    }
+
+    if let Some(err) = &app.save_error.clone() {
+        let mut dismiss = false;
+        let res = egui::Modal::new(egui::Id::new("save_error_modal")).show(ctx, |ui| {
+            ui.set_width(340.0);
+            ui.colored_label(egui::Color32::from_rgb(200, 60, 60), "Save failed");
+            ui.add_space(8.0);
+            ui.label(err);
+            ui.add_space(16.0);
+            if ui.button("OK").clicked() {
+                dismiss = true;
             }
+        });
+        if dismiss || res.should_close() {
+            app.save_error = None;
         }
-        rfd::MessageDialogResult::Custom(label) if label == "Don't Save" => {
-            app.close_confirmed = true;
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-        }
-        _ => {}
     }
 }
 

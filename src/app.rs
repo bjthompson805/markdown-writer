@@ -29,6 +29,12 @@ pub struct MarkdownWriterApp {
     /// Set once the user has chosen to discard changes or has saved, so the
     /// real close can proceed without re-showing the unsaved-changes prompt.
     pub close_confirmed: bool,
+    /// Active async save-as dialog receiver and state, if any.
+    pub pending_save_as: Option<file_ops::PendingSaveAs>,
+    /// True when the unsaved-changes modal should be displayed.
+    pub show_unsaved_changes_modal: bool,
+    /// Pending error message if a file write failed.
+    pub save_error: Option<String>,
     last_title_sent: String,
 }
 
@@ -56,6 +62,9 @@ impl MarkdownWriterApp {
             can_edit,
             dirty: false,
             close_confirmed: false,
+            pending_save_as: None,
+            show_unsaved_changes_modal: false,
+            save_error: None,
             last_title_sent: String::new(),
         }
     }
@@ -77,6 +86,9 @@ impl MarkdownWriterApp {
         }
         self.dirty = false;
         self.close_confirmed = false;
+        self.pending_save_as = None;
+        self.show_unsaved_changes_modal = false;
+        self.save_error = None;
         clear_write_editor_undo_history(ctx);
         // Force `update_title` to re-send the title even if the filename is
         // unchanged (e.g. Ctrl+R reload after making unsaved edits).
@@ -131,6 +143,8 @@ impl eframe::App for MarkdownWriterApp {
         }
 
         let ctx = ui.ctx().clone();
+
+        file_ops::update_pending_dialogs(&ctx, self);
 
         if self.can_edit && ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::E)) {
             self.mode = self.mode.toggle();
