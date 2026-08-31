@@ -49,6 +49,28 @@ pub fn save(ctx: &egui::Context, app: &mut MarkdownWriterApp, frame: &eframe::Fr
     }
 }
 
+/// `Ctrl+O`: prompts the user to pick a Markdown or reStructuredText file to open.
+pub fn open(ctx: &egui::Context, app: &mut MarkdownWriterApp, frame: &eframe::Frame) {
+    if app.pending_open.is_some() {
+        return;
+    }
+    let mut dialog = rfd::FileDialog::new()
+        .add_filter("Documents", &["md", "markdown", "mkd", "rst", "rest"])
+        .add_filter("All Files", &["*"])
+        .set_parent(frame);
+    if let Some(dir) = app.path.as_ref().and_then(|p| p.parent()) {
+        dialog = dialog.set_directory(dir);
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    let ctx_clone = ctx.clone();
+    std::thread::spawn(move || {
+        let chosen = dialog.pick_file();
+        let _ = tx.send(chosen);
+        ctx_clone.request_repaint();
+    });
+    app.pending_open = Some(rx);
+}
+
 /// `Ctrl+Shift+S`: always prompts, regardless of whether the document
 /// already has a path.
 pub fn save_as(ctx: &egui::Context, app: &mut MarkdownWriterApp, frame: &eframe::Frame) {
@@ -92,6 +114,24 @@ pub fn start_save_as(
 }
 
 pub fn update_pending_dialogs(ctx: &egui::Context, app: &mut MarkdownWriterApp) {
+    if let Some(rx) = app.pending_open.take() {
+        match rx.try_recv() {
+            Ok(Some(chosen)) => {
+                app.open_path(ctx, &chosen);
+            }
+            Ok(None) => {
+                // User cancelled the file picker dialog
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                // Still waiting for user interaction in file dialog
+                app.pending_open = Some(rx);
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                // Dialog thread completed without sending a message
+            }
+        }
+    }
+
     if let Some(pending) = app.pending_save_as.take() {
         match pending.receiver.try_recv() {
             Ok(Some(chosen)) => {

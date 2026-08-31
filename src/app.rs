@@ -31,6 +31,8 @@ pub struct MarkdownWriterApp {
     pub close_confirmed: bool,
     /// Active async save-as dialog receiver and state, if any.
     pub pending_save_as: Option<file_ops::PendingSaveAs>,
+    /// Active async open-file dialog receiver, if any.
+    pub pending_open: Option<std::sync::mpsc::Receiver<Option<PathBuf>>>,
     /// True when the unsaved-changes modal should be displayed.
     pub show_unsaved_changes_modal: bool,
     /// Pending error message if a file write failed.
@@ -63,6 +65,7 @@ impl MarkdownWriterApp {
             dirty: false,
             close_confirmed: false,
             pending_save_as: None,
+            pending_open: None,
             show_unsaved_changes_modal: false,
             save_error: None,
             last_title_sent: String::new(),
@@ -87,11 +90,31 @@ impl MarkdownWriterApp {
         self.dirty = false;
         self.close_confirmed = false;
         self.pending_save_as = None;
+        self.pending_open = None;
         self.show_unsaved_changes_modal = false;
         self.save_error = None;
         clear_write_editor_undo_history(ctx);
         // Force `update_title` to re-send the title even if the filename is
         // unchanged (e.g. Ctrl+R reload after making unsaved edits).
+        self.last_title_sent.clear();
+    }
+
+    /// Resets the window state to a new blank untitled document in Write mode.
+    pub fn new_document(&mut self, ctx: &egui::Context) {
+        self.content.clear();
+        self.error = None;
+        self.image_base_dir = None;
+        self.path = None;
+        self.line_ending = LineEnding::Lf;
+        self.mode = Mode::Write;
+        self.can_edit = true;
+        self.dirty = false;
+        self.close_confirmed = false;
+        self.pending_save_as = None;
+        self.pending_open = None;
+        self.show_unsaved_changes_modal = false;
+        self.save_error = None;
+        clear_write_editor_undo_history(ctx);
         self.last_title_sent.clear();
     }
 
@@ -149,6 +172,12 @@ impl eframe::App for MarkdownWriterApp {
         if self.can_edit && ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::E)) {
             self.mode = self.mode.toggle();
         }
+        if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::N)) {
+            self.new_document(&ctx);
+        }
+        if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::O)) {
+            file_ops::open(&ctx, self, frame);
+        }
         if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::R))
             && let Some(path) = self.path.clone()
         {
@@ -169,6 +198,96 @@ impl eframe::App for MarkdownWriterApp {
 
         file_ops::handle_close_request(&ctx, self, frame);
 
+        egui::Panel::top("toolbar").show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.menu_button("File", |ui| {
+                    let new_btn = ui.add(egui::Button::new("New").shortcut_text("Ctrl+N"));
+                    if new_btn.clicked() {
+                        self.new_document(&ctx);
+                        ui.close();
+                    }
+
+                    let open_btn = ui.add(egui::Button::new("Open…").shortcut_text("Ctrl+O"));
+                    if open_btn.clicked() {
+                        file_ops::open(&ctx, self, frame);
+                        ui.close();
+                    }
+
+                    let save_btn = ui.add_enabled(
+                        self.can_edit,
+                        egui::Button::new("Save").shortcut_text("Ctrl+S"),
+                    );
+                    if save_btn.clicked() {
+                        file_ops::save(&ctx, self, frame);
+                        ui.close();
+                    }
+
+                    let save_as_btn = ui.add_enabled(
+                        self.can_edit,
+                        egui::Button::new("Save As…").shortcut_text("Ctrl+Shift+S"),
+                    );
+                    if save_as_btn.clicked() {
+                        file_ops::save_as(&ctx, self, frame);
+                        ui.close();
+                    }
+
+                    let reload_btn = ui.add_enabled(
+                        self.path.is_some(),
+                        egui::Button::new("Reload").shortcut_text("Ctrl+R"),
+                    );
+                    if reload_btn.clicked() {
+                        if let Some(path) = self.path.clone() {
+                            self.open_path(&ctx, &path);
+                        }
+                        ui.close();
+                    }
+                });
+
+                ui.menu_button("Edit", |ui| {
+                    let mode_label = match self.mode {
+                        Mode::View => "Edit Mode",
+                        Mode::Write => "View Mode",
+                    };
+                    let toggle_btn = ui.add_enabled(
+                        self.can_edit,
+                        egui::Button::new(mode_label).shortcut_text("Ctrl+E"),
+                    );
+                    if toggle_btn.clicked() && self.can_edit {
+                        self.mode = self.mode.toggle();
+                        ui.close();
+                    }
+
+                    ui.separator();
+
+                    let cut_btn = ui.add_enabled(
+                        self.mode == Mode::Write,
+                        egui::Button::new("Cut").shortcut_text("Ctrl+X"),
+                    );
+                    if cut_btn.clicked() {
+                        ui.ctx().input_mut(|i| i.events.push(egui::Event::Cut));
+                        ui.close();
+                    }
+
+                    let copy_btn = ui.add(egui::Button::new("Copy").shortcut_text("Ctrl+C"));
+                    if copy_btn.clicked() {
+                        ui.ctx().input_mut(|i| i.events.push(egui::Event::Copy));
+                        ui.close();
+                    }
+
+                    let paste_btn = ui.add_enabled(
+                        self.mode == Mode::Write,
+                        egui::Button::new("Paste").shortcut_text("Ctrl+V"),
+                    );
+                    if paste_btn.clicked() {
+                        if let Ok(text) = arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
+                            ui.ctx().input_mut(|i| i.events.push(egui::Event::Paste(text)));
+                        }
+                        ui.close();
+                    }
+                });
+            });
+        });
+
         // Half the right-side margin stays as edge padding; the other half
         // moves to `bar_inner_margin` in view_ui so it separates the
         // scrollbar from the text instead of the scrollbar sitting flush
@@ -186,7 +305,7 @@ impl eframe::App for MarkdownWriterApp {
 
         if self.can_edit {
             egui::Area::new(egui::Id::new("mode_toggle"))
-                .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-12.0, 12.0))
+                .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-12.0, 36.0))
                 .order(egui::Order::Foreground)
                 .show(&ctx, |ui| {
                     let label = match self.mode {

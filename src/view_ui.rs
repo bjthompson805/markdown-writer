@@ -26,6 +26,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut MarkdownWriterApp) {
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
         .show(ui, |ui| {
+            ui.add_space(24.0);
             viewer.show(ui, &mut app.cache, &app.content);
         });
 }

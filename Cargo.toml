@@ -1,6 +1,6 @@
 [package]
 name = "markdown-writer"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "MIT"
 description = "A lightweight Markdown and reStructuredText viewer that toggles into a plain-text Markdown writer"
@@ -28,6 +28,7 @@ dunce = "1.0.5"
 # lightweight - don't add the `gtk3` feature just to "fix" a dialog quirk
 # without checking whether the portal backend already covers it.
 rfd = "0.17"
+arboard = "3"
 
 # For patching in file-open (Finder double-click / "Open With…") handling
 # onto winit's macOS app delegate; see src/macos_open.rs for why. `winit` is

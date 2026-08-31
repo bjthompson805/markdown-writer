@@ -15,34 +15,43 @@ pub fn show(ui: &mut egui::Ui, app: &mut MarkdownWriterApp) {
     let font_id = egui::FontId::new(FONT_SIZE, egui::FontFamily::Name(WRITE_FONT.into()));
     let avg_char_width = avg_char_width(ui, &font_id);
     let available_width = ui.available_width();
-    let column_width =
+    let base_column_width =
         (avg_char_width * 65.0).min((available_width - avg_char_width * 20.0).max(360.0));
+
+    let centered_margin = ((available_width - base_column_width) / 2.0).max(0.0);
+    let left_margin = centered_margin * 0.25;
+    let right_margin = left_margin;
+    let column_width =
+        (available_width - left_margin - right_margin).max(base_column_width);
 
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            ui.vertical_centered(|ui| {
-                ui.set_max_width(column_width);
-                ui.add_space(24.0);
-                let response = ui.add(
-                    egui::TextEdit::multiline(&mut app.content)
-                        .id(egui::Id::new(EDITOR_ID))
-                        .font(font_id)
-                        .frame(egui::Frame::NONE)
-                        .desired_width(f32::INFINITY)
-                        .lock_focus(true),
-                );
-                if response.changed() {
-                    app.dirty = true;
-                }
-                // Mirrors omawrite's `forceActiveFocus()` on startup: land
-                // the caret in the editor immediately rather than making the
-                // user click in first, but only when nothing else already
-                // has keyboard focus (e.g. right after switching in from
-                // View mode, where nothing is focusable).
-                if ui.memory(|m| m.focused()).is_none() {
-                    response.request_focus();
-                }
+            ui.horizontal(|ui| {
+                ui.add_space(left_margin);
+                ui.vertical(|ui| {
+                    ui.set_max_width(column_width);
+                    ui.add_space(24.0);
+                    let response = ui.add(
+                        egui::TextEdit::multiline(&mut app.content)
+                            .id(egui::Id::new(EDITOR_ID))
+                            .font(font_id)
+                            .frame(egui::Frame::NONE)
+                            .desired_width(f32::INFINITY)
+                            .lock_focus(true),
+                    );
+                    if response.changed() {
+                        app.dirty = true;
+                    }
+                    // Mirrors omawrite's `forceActiveFocus()` on startup: land
+                    // the caret in the editor immediately rather than making the
+                    // user click in first, but only when nothing else already
+                    // has keyboard focus (e.g. right after switching in from
+                    // View mode, where nothing is focusable).
+                    if ui.memory(|m| m.focused()).is_none() {
+                        response.request_focus();
+                    }
+                });
             });
         });
 
