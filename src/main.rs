@@ -79,6 +79,7 @@ fn main() -> eframe::Result {
     }
     #[cfg(not(target_os = "macos"))]
     {
+        unsafe { std::env::set_var("WINIT_UNIX_BACKEND", "x11") };
         eframe::run_native("markdown-writer", native_options, app_creator)
     }
 }

@@ -52,7 +52,11 @@ impl MarkdownWriterApp {
         // A file given on argv opens in View mode (today's viewer behavior);
         // a blank/untitled document has nothing to view, so it starts
         // directly in Write mode.
-        let mode = if path.is_some() { Mode::View } else { Mode::Write };
+        let mode = if path.is_some() {
+            Mode::View
+        } else {
+            Mode::Write
+        };
         Self {
             content,
             error,
@@ -184,14 +188,14 @@ impl eframe::App for MarkdownWriterApp {
             self.open_path(&ctx, &path);
         }
         if self.can_edit
-            && ctx.input(|i| {
-                i.modifiers.command && !i.modifiers.shift && i.key_pressed(egui::Key::S)
-            })
+            && ctx
+                .input(|i| i.modifiers.command && !i.modifiers.shift && i.key_pressed(egui::Key::S))
         {
             file_ops::save(&ctx, self, frame);
         }
         if self.can_edit
-            && ctx.input(|i| i.modifiers.command && i.modifiers.shift && i.key_pressed(egui::Key::S))
+            && ctx
+                .input(|i| i.modifiers.command && i.modifiers.shift && i.key_pressed(egui::Key::S))
         {
             file_ops::save_as(&ctx, self, frame);
         }
@@ -280,7 +284,8 @@ impl eframe::App for MarkdownWriterApp {
                     );
                     if paste_btn.clicked() {
                         if let Ok(text) = arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
-                            ui.ctx().input_mut(|i| i.events.push(egui::Event::Paste(text)));
+                            ui.ctx()
+                                .input_mut(|i| i.events.push(egui::Event::Paste(text)));
                         }
                         ui.close();
                     }
@@ -298,10 +303,12 @@ impl eframe::App for MarkdownWriterApp {
             top: 20,
             bottom: 20,
         });
-        egui::CentralPanel::default().frame(panel_frame).show(ui, |ui| match self.mode {
-            Mode::View => view_ui::show(ui, self),
-            Mode::Write => write_ui::show(ui, self),
-        });
+        egui::CentralPanel::default()
+            .frame(panel_frame)
+            .show(ui, |ui| match self.mode {
+                Mode::View => view_ui::show(ui, self),
+                Mode::Write => write_ui::show(ui, self),
+            });
 
         if self.can_edit {
             egui::Area::new(egui::Id::new("mode_toggle"))

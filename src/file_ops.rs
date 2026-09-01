@@ -184,7 +184,11 @@ pub fn write_to(
 /// Polls for an OS close request every frame; if the document has unsaved
 /// changes, cancels the close and shows an in-app Save / Don't Save / Cancel
 /// modal dialog without blocking the winit event loop.
-pub fn handle_close_request(ctx: &egui::Context, app: &mut MarkdownWriterApp, frame: &eframe::Frame) {
+pub fn handle_close_request(
+    ctx: &egui::Context,
+    app: &mut MarkdownWriterApp,
+    frame: &eframe::Frame,
+) {
     let close_requested = ctx.input(|i| i.viewport().close_requested());
     if close_requested && app.dirty && !app.close_confirmed {
         ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);

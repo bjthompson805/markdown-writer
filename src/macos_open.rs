@@ -118,6 +118,8 @@ unsafe fn nsstring_to_path(ns_string: *mut AnyObject) -> Option<PathBuf> {
     if utf8.is_null() {
         return None;
     }
-    let s = unsafe { CStr::from_ptr(utf8) }.to_string_lossy().into_owned();
+    let s = unsafe { CStr::from_ptr(utf8) }
+        .to_string_lossy()
+        .into_owned();
     Some(PathBuf::from(s))
 }

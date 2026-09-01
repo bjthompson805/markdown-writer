@@ -21,8 +21,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut MarkdownWriterApp) {
     let centered_margin = ((available_width - base_column_width) / 2.0).max(0.0);
     let left_margin = centered_margin * 0.25;
     let right_margin = left_margin;
-    let column_width =
-        (available_width - left_margin - right_margin).max(base_column_width);
+    let column_width = (available_width - left_margin - right_margin).max(base_column_width);
 
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
@@ -48,7 +47,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut MarkdownWriterApp) {
                     // user click in first, but only when nothing else already
                     // has keyboard focus (e.g. right after switching in from
                     // View mode, where nothing is focusable).
-                    if ui.memory(|m| m.focused()).is_none() {
+                    if ui.ctx().input(|i| i.focused) && ui.memory(|m| m.focused()).is_none() {
                         response.request_focus();
                     }
                 });
@@ -81,8 +80,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut MarkdownWriterApp) {
 /// is cheap to call every frame.
 fn avg_char_width(ui: &egui::Ui, font_id: &egui::FontId) -> f32 {
     let sample = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-    let galley = ui.fonts_mut(|f| {
-        f.layout_no_wrap(sample.to_owned(), font_id.clone(), egui::Color32::WHITE)
-    });
+    let galley = ui
+        .fonts_mut(|f| f.layout_no_wrap(sample.to_owned(), font_id.clone(), egui::Color32::WHITE));
     galley.size().x / sample.len() as f32
 }

@@ -142,7 +142,9 @@ fn is_adornment_line(line: &str) -> bool {
 /// `underline` is the candidate adornment line; `title` is the text above it.
 fn is_matching_underline(underline: &str, title: &str) -> bool {
     let title_len = title.trim_end().chars().count();
-    title_len > 0 && is_adornment_line(underline) && underline.trim_end().chars().count() >= title_len
+    title_len > 0
+        && is_adornment_line(underline)
+        && underline.trim_end().chars().count() >= title_len
 }
 
 fn emit_heading(out: &mut String, heading_order: &mut Vec<char>, title: &str, underline: &str) {
@@ -234,7 +236,13 @@ fn dedent(lines: &[&str]) -> String {
         .unwrap_or(0);
     lines
         .iter()
-        .map(|l| if l.len() >= min_indent { &l[min_indent..] } else { *l })
+        .map(|l| {
+            if l.len() >= min_indent {
+                &l[min_indent..]
+            } else {
+                *l
+            }
+        })
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -373,7 +381,8 @@ fn transform_inline(s: &str) -> String {
 
 fn find_str(chars: &[char], from: usize, needle: &str) -> Option<usize> {
     let needle: Vec<char> = needle.chars().collect();
-    (from..=chars.len().saturating_sub(needle.len())).find(|&start| chars[start..start + needle.len()] == needle[..])
+    (from..=chars.len().saturating_sub(needle.len()))
+        .find(|&start| chars[start..start + needle.len()] == needle[..])
 }
 
 fn find_char(chars: &[char], from: usize, needle: char) -> Option<usize> {
@@ -394,7 +403,8 @@ mod tests {
 
     #[test]
     fn literal_block_becomes_fenced_code() {
-        let md = to_markdown("Here is code::\n\n    fn main() {\n        println!(\"hi\");\n    }\n");
+        let md =
+            to_markdown("Here is code::\n\n    fn main() {\n        println!(\"hi\");\n    }\n");
         assert!(md.contains("Here is code:"));
         assert!(md.contains("```\nfn main() {\n    println!(\"hi\");\n}\n```"));
     }
@@ -417,7 +427,8 @@ mod tests {
 
     #[test]
     fn inline_literal_and_link() {
-        let md = to_markdown("**bold** and *em* and ``code`` and `A link <https://example.com>`_\n");
+        let md =
+            to_markdown("**bold** and *em* and ``code`` and `A link <https://example.com>`_\n");
         assert!(md.contains("**bold**"));
         assert!(md.contains("*em*"));
         assert!(md.contains("`code`"));

@@ -15,7 +15,7 @@ description = "A lightweight Markdown and reStructuredText viewer that toggles i
 strip = true
 
 [dependencies]
-eframe = { version = "0.36.1", default-features = false, features = ["glow", "default_fonts", "links", "wayland", "x11"] }
+eframe = { version = "0.36.1", default-features = false, features = ["glow", "default_fonts", "links", "x11"] }
 egui = "0.36.1"
 egui_commonmark = "0.25.0"
 egui_extras = { version = "0.36.1", default-features = false, features = ["image", "file"] }
