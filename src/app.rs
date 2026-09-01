@@ -290,6 +290,12 @@ impl eframe::App for MarkdownWriterApp {
                         ui.close();
                     }
                 });
+
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("X").clicked() {
+                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                });
             });
         });
 
