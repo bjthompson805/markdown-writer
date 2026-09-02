@@ -11,6 +11,7 @@ mod line_ending;
 #[cfg(target_os = "macos")]
 mod macos_open;
 mod mode;
+mod settings;
 mod view_ui;
 mod write_ui;
 
@@ -21,9 +22,24 @@ use std::path::{Path, PathBuf};
 fn main() -> eframe::Result {
     let path_arg = std::env::args().nth(1).map(PathBuf::from);
 
-    let (content, error, title, image_base_dir, line_ending) = match &path_arg {
-        // No file given: start a blank document directly in write mode
-        // rather than showing a usage error - there is nothing to view yet.
+    // Load persisted settings (zoom factor + last opened file).  Settings are
+    // read before the window is created so we can apply the zoom on the very
+    // first frame.
+    let saved = settings::Settings::load();
+
+    // Decide which file to open:
+    //   1. A path supplied on the command line always wins.
+    //   2. Otherwise, restore the last file from settings (if it still exists).
+    //   3. Fall back to a blank untitled document.
+    let effective_path: Option<PathBuf> = path_arg.clone().or_else(|| {
+        saved
+            .last_file
+            .as_ref()
+            .filter(|p| p.exists())
+            .cloned()
+    });
+
+    let (content, error, title, image_base_dir, line_ending) = match &effective_path {
         None => (
             String::new(),
             None,
@@ -46,14 +62,18 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
 
-    let app_creator: eframe::AppCreator<'_> = Box::new(|cc| {
+    let app_creator: eframe::AppCreator<'_> = Box::new(move |cc| {
         egui_extras::install_image_loaders(&cc.egui_ctx);
         fonts::install(&cc.egui_ctx);
+        // Restore the saved zoom factor before the first frame is drawn.
+        if saved.zoom_factor != 1.0 {
+            cc.egui_ctx.set_zoom_factor(saved.zoom_factor);
+        }
         Ok(Box::new(app::MarkdownWriterApp::new(
             content,
             error,
             image_base_dir,
-            path_arg,
+            effective_path,
             line_ending,
         )))
     });

@@ -1,6 +1,7 @@
 use crate::file_ops;
 use crate::line_ending::LineEnding;
 use crate::mode::{self, Mode};
+use crate::settings::Settings;
 use crate::{view_ui, write_ui};
 use eframe::egui;
 use egui_commonmark::CommonMarkCache;
@@ -38,6 +39,11 @@ pub struct MarkdownWriterApp {
     /// Pending error message if a file write failed.
     pub save_error: Option<String>,
     last_title_sent: String,
+    /// Zoom factor the last time we wrote settings.json - used to detect
+    /// changes so we only hit the file system when something actually changed.
+    last_saved_zoom: f32,
+    /// File path the last time we wrote settings.json.
+    last_saved_path: Option<PathBuf>,
 }
 
 impl MarkdownWriterApp {
@@ -73,6 +79,10 @@ impl MarkdownWriterApp {
             show_unsaved_changes_modal: false,
             save_error: None,
             last_title_sent: String::new(),
+            last_saved_zoom: 1.0,
+            // Use a sentinel that won't match `path` so persist_settings
+            // writes once on the very first frame and captures the initial state.
+            last_saved_path: Some(PathBuf::from("\x00")),
         }
     }
 
@@ -139,6 +149,23 @@ impl MarkdownWriterApp {
         if title != self.last_title_sent {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.last_title_sent = title;
+        }
+    }
+
+    /// Saves zoom factor and current file path to settings.json whenever
+    /// either value has changed since we last wrote the file.
+    fn persist_settings(&mut self, ctx: &egui::Context) {
+        let zoom = ctx.zoom_factor();
+        let zoom_changed = (zoom - self.last_saved_zoom).abs() > f32::EPSILON;
+        let path_changed = self.path != self.last_saved_path;
+        if zoom_changed || path_changed {
+            Settings {
+                zoom_factor: zoom,
+                last_file: self.path.clone(),
+            }
+            .save();
+            self.last_saved_zoom = zoom;
+            self.last_saved_path = self.path.clone();
         }
     }
 }
@@ -341,5 +368,6 @@ impl eframe::App for MarkdownWriterApp {
         }
 
         self.update_title(&ctx);
+        self.persist_settings(&ctx);
     }
 }
