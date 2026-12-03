@@ -1,6 +1,6 @@
 [package]
 name = "markdown-writer"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 license = "MIT"
 description = "A lightweight Markdown and reStructuredText viewer that toggles into a plain-text Markdown writer"
@@ -38,6 +38,13 @@ arboard = "3"
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.4"
 winit = { version = "0.30.13", default-features = false }
+
+# FreeBSD desktops are Wayland compositors, often with no XWayland at all,
+# so there the native Wayland backend is built as well (winit picks it when
+# WAYLAND_DISPLAY is set). Linux stays X11-only: see the Mutter workspace
+# suspend deadlock in the commit that dropped `wayland` there.
+[target.'cfg(target_os = "freebsd")'.dependencies]
+eframe = { version = "0.36.1", default-features = false, features = ["wayland"] }
 
 [build-dependencies]
 # Not target-gated: winresource itself is a portable Rust crate (it only
@@ -103,3 +110,9 @@ assets = [
 # 3-line fix. Drop this patch if upstream ever merges a proper fix.
 [patch.crates-io]
 egui_commonmark = { path = "vendor/egui_commonmark" }
+# egui-winit 0.36.1 (and egui 0.38) set a window's Wayland app_id and X11
+# class only on target_os = "linux", so on FreeBSD the window came up with no
+# class at all and a compositor's window rules couldn't match it. The vendored
+# copy widens those two cfgs to the BSDs (vendor/egui-winit/src/lib.rs,
+# marked "markdown-writer:"). Drop this patch if upstream ever does the same.
+egui-winit = { path = "vendor/egui-winit" }
