@@ -461,6 +461,15 @@ impl CommonMarkViewerInternal {
         max_width: f32,
     ) {
         if self.is_table {
+            // Same upstream bug as the `Tag::CodeBlock` fix (lampsitter/egui_commonmark#44):
+            // a list item's content is laid out in one `horizontal_wrapped` row and its
+            // newline flags are `false`, so a table nested in a list item would be placed
+            // at the end of the item's text line, and whatever follows the table would run
+            // on after it. Break the row before and after the table unconditionally.
+            let in_list = self.list.is_inside_a_list();
+            if in_list {
+                ui.end_row();
+            }
             self.line.try_insert_start(ui);
 
             let id = ui.id().with("_table").with(self.curr_table);
@@ -514,6 +523,9 @@ impl CommonMarkViewerInternal {
             }
 
             self.line.try_insert_end(ui);
+            if in_list {
+                ui.end_row();
+            }
         }
     }
 

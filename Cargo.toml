@@ -1,6 +1,6 @@
 [package]
 name = "markdown-writer"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2024"
 license = "MIT"
 description = "A lightweight Markdown and reStructuredText viewer that toggles into a plain-text Markdown writer"
@@ -106,8 +106,11 @@ assets = [
 # Vendored fix for lampsitter/egui_commonmark#44 (still present in 0.25.0,
 # the latest release): a code block nested inside a list item, after the
 # item's own inline text, doesn't get a newline before it and runs onto the
-# same line. See vendor/egui_commonmark/src/parsers/pulldown.rs for the
-# 3-line fix. Drop this patch if upstream ever merges a proper fix.
+# same line. A table nested in a list item has the same bug (it lands at the
+# end of the item's text line, and the text after it runs on after the table).
+# See `Tag::CodeBlock` and `fn table` in
+# vendor/egui_commonmark/src/parsers/pulldown.rs for the fixes. Drop this patch
+# if upstream ever merges a proper fix.
 [patch.crates-io]
 egui_commonmark = { path = "vendor/egui_commonmark" }
 # egui-winit 0.36.1 (and egui 0.38) set a window's Wayland app_id and X11
